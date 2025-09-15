@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Form Dinamico (Embed-ready)</title>
+  <style>
+    /* scope per evitare conflitti quando embeddi */
+    .dynamic-form-widget { font-family: Arial, sans-serif; margin: 16px; }
+    .dynamic-form-widget table { border-collapse: collapse; width: 100%; max-width: 900px; }
+    .dynamic-form-widget th, .dynamic-form-widget td { border: 1px solid #ddd; padding: 8px; text-align: center; }
+    .dynamic-form-widget th { background: #f7f7f7; }
+    .dynamic-form-widget input[type="text"] { width: 95%; padding: 4px; box-sizing: border-box; }
+    .dynamic-form-widget .qty-input { width: 64px; text-align: center; }
+    .dynamic-form-widget button { padding: 6px 8px; margin: 2px; cursor: pointer; }
+    .controls { margin-top: 10px; }
+    .remove-btn { background: transparent; border: none; cursor: pointer; font-size: 14px; }
+    .small { font-size: 0.9rem; color: #555; }
+    /* evita che tabelle esterne influenzino la nostra visuale */
+    .dynamic-form-widget table { background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="dynamic-form-widget" id="widget-1">
+    <h3>Inserimento Dati</h3>
+
+    <form id="dynamicForm" novalidate>
+      <table id="formTable">
+        <thead>
+          <tr>
+            <th>Tipo</th>
+            <th>Nome</th>
+            <th>Quantità</th>
+          </tr>
+        </thead>
+        <tbody>
+          <!-- il JS inserirà la riga iniziale -->
+        </tbody>
+      </table>
+
+      <div class="controls">
+        <button type="button" id="addRowBtn">➕ Aggiungi Riga</button>
+        <button type="submit">📌 Invia</button>
+      </div>
+    </form>
+
+    <h3 style="margin-top:20px">Tabella Riepilogo</h3>
+    <table id="resultTable">
+      <thead>
+        <tr>
+          <th>Tipo</th>
+          <th>Nome</th>
+          <th>Quantità</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <p class="small">Suggerimento: puoi rimuovere una riga prima di inviare cliccando sull'icona 🗑️.</p>
+  </div>
+
+  <script>
+    (function() {
+      // helper per evitare XSS quando inseriamo HTML
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      const formTableBody = document.querySelector('#formTable tbody');
+      const addRowBtn = document.getElementById('addRowBtn');
+      const form = document.getElementById('dynamicForm');
+      const resultBody = document.querySelector('#resultTable tbody');
+
+      // crea una riga (usata anche per la prima riga)
+      function createRow(tipo = '', nome = '', quantita = 0) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><input type="text" name="tipo" value="${escapeHtml(tipo)}" /></td>
+          <td><input type="text" name="nome" value="${escapeHtml(nome)}" /></td>
+          <td>
+            <button type="button" class="qty-btn dec" data-action="dec">-</button>
+            <input type="number" name="quantita" class="qty-input" min="0" value="${Number(quantita)}" />
+            <button type="button" class="qty-btn inc" data-action="inc">+</button>
+            <button type="button" class="remove-btn" data-action="remove" title="Rimuovi riga">🗑️</button>
+          </td>
+        `;
+        return tr;
+      }
+
+      // evento per pulsanti +, -, rimuovi (delegation)
+      formTableBody.addEventListener('click', function(ev) {
+        const btn = ev.target.closest('button');
+        if (!btn) return;
+        const action = btn.dataset.action;
+        if (action === 'inc' || action === 'dec') {
+          const input = btn.parentElement.querySelector('.qty-input');
+          let val = parseInt(input.value, 10);
+          if (isNaN(val)) val = 0;
+          val = (action === 'inc') ? val + 1 : Math.max(0, val - 1);
+          input.value = val;
+        } else if (action === 'remove') {
+          const tr = btn.closest('tr');
+          if (tr) tr.remove();
+        }
+      });
+
+      // aggiungi nuova riga
+      addRowBtn.addEventListener('click', function() {
+        formTableBody.appendChild(createRow());
+      });
+
+      // submit form -> popola tabella riepilogo senza ricaricare
+      form.addEventListener('submit', function(e) {
+        e.preventDefault();
+        resultBody.innerHTML = '';
+        const rows = Array.from(formTableBody.querySelectorAll('tr'));
+        rows.forEach(row => {
+          const tipo = row.querySelector('input[name="tipo"]').value.trim();
+          const nome = row.querySelector('input[name="nome"]').value.trim();
+          const qInput = row.querySelector('input[name="quantita"]');
+          const quantita = qInput ? (Number(qInput.value) || 0) : 0;
+
+          // evita righe completamente vuote
+          if (tipo || nome || quantita > 0) {
+            const rr = document.createElement('tr');
+            rr.innerHTML = `<td>${escapeHtml(tipo)}</td><td>${escapeHtml(nome)}</td><td>${quantita}</td>`;
+            resultBody.appendChild(rr);
+          }
+        });
+      });
+
+      // inizializza con una riga vuota
+      formTableBody.appendChild(createRow());
+    })();
+  </script>
+<script>
+  function sendHeight() {
+    const height = document.body.scrollHeight;
+    window.parent.postMessage({ type: 'setHeight', height: height }, '*');
+  }
+
+  // invia altezza iniziale
+  window.addEventListener('load', sendHeight);
+
+  // invia altezza quando aggiungi/rimuovi righe
+  const observer = new MutationObserver(sendHeight);
+  observer.observe(document.querySelector('#formTable tbody'), { childList: true, subtree: true });
+
+  // invia altezza quando cambia valore quantità
+  document.querySelector('#formTable tbody').addEventListener('input', sendHeight);
+</script>
+
+</body>
+</html>
